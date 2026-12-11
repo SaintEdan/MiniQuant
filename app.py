@@ -25,32 +25,48 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # ---------- Demo market data ----------
-@st.cache_data
-def get_market_data(symbol, days=500):
-    try:
-        import yfinance as yf
-        df = yf.download(symbol, period="2y", progress=False,
-                         auto_adjust=True)
-        if isinstance(df.columns, pd.MultiIndex):
-            df.columns = df.columns.get_level_values(0)
-        if not df.empty and "Close" in df.columns:
-            return df.dropna()
-    except Exception:
-        pass
 
-    # Fallback data for demonstration
-    seed = sum(ord(c) for c in symbol)
-    rng = np.random.default_rng(seed)
-    dates = pd.bdate_range(end=date.today(), periods=days)
-    returns = rng.normal(0.0004, 0.018, days)
-    prices = 100 * np.exp(np.cumsum(returns))
-    return pd.DataFrame({
-        "Open": prices * (1 + rng.normal(0, 0.004, days)),
-        "High": prices * 1.015,
-        "Low": prices * 0.985,
-        "Close": prices,
-        "Volume": rng.integers(100000, 1000000, days)
-    }, index=dates)
+@st.cache_data(ttl=3600)
+def get_market_data(symbol):
+    import yfinance as yf
+
+    df = yf.download(
+        symbol,
+        period="2y",
+        interval="1d",
+        auto_adjust=True,
+        progress=False,
+        threads=False
+    )
+
+    if df.empty:
+        raise ValueError(
+            f"No historical market data available for {symbol}."
+        )
+
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+
+    df = df.dropna(subset=["Close"])
+
+    required = ["Open", "High", "Low", "Close", "Volume"]
+    missing = [col for col in required if col not in df.columns]
+
+    if missing:
+        raise ValueError(
+            f"Missing market data fields: {missing}"
+        )
+
+    if len(df) < 60:
+        raise ValueError(
+            "Insufficient historical data for strategy analysis."
+        )
+
+    if not df.index.is_monotonic_increasing:
+        df = df.sort_index()
+
+    return df
+
 
 # ---------- Session state ----------
 if "cash" not in st.session_state:
@@ -81,7 +97,22 @@ symbol = st.sidebar.text_input("Stock Symbol", "600519.SS").strip().upper()
 if not symbol:
     symbol = "600519.SS"
 
-df = get_market_data(symbol)
+
+try:
+    df = get_market_data(symbol)
+    st.caption(
+        "Data Source: Yahoo Finance | "
+        "Historical Daily Data | "
+        f"Last Available Date: {df.index[-1].date()}"
+    )
+except Exception as e:
+    st.error(f"Market data unavailable: {e}")
+    st.info(
+        "Please check the stock symbol or try again later. "
+        "No simulated market data is being used."
+    )
+    st.stop()
+
 
 close = df["Close"].squeeze().astype(float)
 current_price = float(close.iloc[-1])
