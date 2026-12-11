@@ -70,13 +70,35 @@ def get_market_data(symbol):
 
 
 
-# ---------- Session state ----------
+
+# ---------- Account Configuration ----------
+INITIAL_CAPITAL = 100000.0
+
+# Simplified A-share trading rules
+LOT_SIZE = 100
+COMMISSION_RATE = 0.0003
+MIN_COMMISSION = 5.0
+STAMP_TAX_RATE = 0.0005
+
+# ---------- Session State ----------
 if "cash" not in st.session_state:
-    st.session_state.cash = 100000.0
+    st.session_state.cash = INITIAL_CAPITAL
+
 if "holdings" not in st.session_state:
     st.session_state.holdings = {}
+
 if "trades" not in st.session_state:
     st.session_state.trades = []
+
+if "avg_costs" not in st.session_state:
+    st.session_state.avg_costs = {}
+
+if "realized_pnl" not in st.session_state:
+    st.session_state.realized_pnl = 0.0
+
+if "total_fees" not in st.session_state:
+    st.session_state.total_fees = 0.0
+
 
 # ---------- Sidebar ----------
 st.sidebar.title("📈 MiniQuant")
