@@ -26,6 +26,7 @@ st.markdown("""
 
 # ---------- Demo market data ----------
 
+
 @st.cache_data(ttl=3600)
 def get_market_data(symbol):
     import yfinance as yf
@@ -66,6 +67,7 @@ def get_market_data(symbol):
         df = df.sort_index()
 
     return df
+
 
 
 # ---------- Session state ----------
