@@ -464,43 +464,105 @@ elif page == "Backtesting":
 
         st.caption("Backtest assumes next-day execution, without transaction costs or slippage. Past performance does not guarantee future results.")
 
+
 # ---------- Portfolio ----------
 elif page == "Portfolio":
     st.subheader("My Investment Portfolio")
+
     holdings = st.session_state.holdings
-    market_value = 0
     rows = []
+    market_value = 0.0
+    total_cost = 0.0
 
     for stock, quantity in holdings.items():
+        if quantity <= 0:
+            continue
+
         stock_data = get_market_data(stock)
         price = float(stock_data["Close"].iloc[-1])
+
+        avg_cost = st.session_state.avg_costs.get(stock, price)
+        cost_value = avg_cost * quantity
         value = price * quantity
+        unrealized_pnl = value - cost_value
+        return_rate = (
+            unrealized_pnl / cost_value if cost_value > 0 else 0
+        )
+
         market_value += value
+        total_cost += cost_value
+
         rows.append({
             "Symbol": stock,
             "Quantity": quantity,
+            "Average Cost": round(avg_cost, 2),
             "Latest Price": round(price, 2),
-            "Market Value": round(value, 2)
+            "Cost Value": round(cost_value, 2),
+            "Market Value": round(value, 2),
+            "Unrealized P&L": round(unrealized_pnl, 2),
+            "Return": f"{return_rate:.2%}"
         })
 
-    total_assets = st.session_state.cash + market_value
-    initial = 100000
-    col1, col2, col3 = st.columns(3)
-    col1.metric("Cash", f"¥{st.session_state.cash:,.2f}")
-    col2.metric("Market Value", f"¥{market_value:,.2f}")
-    col3.metric("Total Assets", f"¥{total_assets:,.2f}",
-                f"{(total_assets/initial-1)*100:.2f}%")
+    cash = st.session_state.cash
+    total_assets = cash + market_value
+    realized_pnl = st.session_state.realized_pnl
+    unrealized_total = market_value - total_cost
+    total_fees = st.session_state.total_fees
 
-    st.subheader("Current Holdings")
+    st.markdown("### Account Overview")
+
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Cash Balance", f"¥{cash:,.2f}")
+    col2.metric("Market Value", f"¥{market_value:,.2f}")
+    col3.metric("Total Assets", f"¥{total_assets:,.2f}")
+
+    col4, col5, col6 = st.columns(3)
+    col4.metric("Realized P&L", f"¥{realized_pnl:,.2f}")
+    col5.metric("Unrealized P&L", f"¥{unrealized_total:,.2f}")
+    col6.metric("Total Trading Fees", f"¥{total_fees:,.2f}")
+
+    st.caption(
+        f"Initial Capital: ¥{INITIAL_CAPITAL:,.2f} | "
+        f"Account Return: "
+        f"{(total_assets / INITIAL_CAPITAL - 1):.2%}"
+    )
+
+    st.divider()
+
+    st.markdown("### Current Holdings")
+
     if rows:
-        st.dataframe(pd.DataFrame(rows), use_container_width=True)
+        st.dataframe(
+            pd.DataFrame(rows),
+            use_container_width=True,
+            hide_index=True
+        )
+
+        chart = go.Figure(data=[go.Pie(
+            labels=["Cash", "Stock Holdings"],
+            values=[cash, market_value],
+            hole=0.45
+        )])
+        chart.update_layout(
+            title="Asset Allocation",
+            template="plotly_white",
+            height=400
+        )
+        st.plotly_chart(chart, use_container_width=True)
+
     else:
         st.info("No holdings yet. Go to Trading to buy stocks.")
 
-    st.subheader("Transaction History")
+    st.divider()
+
+    st.markdown("### Transaction History")
+
     if st.session_state.trades:
-        st.dataframe(pd.DataFrame(st.session_state.trades),
-                     use_container_width=True)
+        st.dataframe(
+            pd.DataFrame(st.session_state.trades),
+            use_container_width=True,
+            hide_index=True
+        )
     else:
         st.info("No transactions yet.")
 
