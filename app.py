@@ -203,58 +203,170 @@ elif page == "Market Data":
     st.dataframe(df.tail(30).sort_index(ascending=False),
                  use_container_width=True)
 
+
 # ---------- Trading ----------
 elif page == "Trading":
     st.subheader("Simulated Trading")
     st.metric("Current Price", f"¥{current_price:.2f}")
+
+    st.caption(
+        "A-share trading simulation | 100-share lots | "
+        "Commission: 0.03% (minimum ¥5) | "
+        "Stamp duty: 0.05% on sells"
+    )
+
     left, right = st.columns(2)
 
     with left:
         st.markdown("### Buy")
-        buy_qty = st.number_input("Buy Quantity", min_value=1,
-                                  value=100, step=100, key="buy_qty")
+
+        buy_qty = st.number_input(
+            "Buy Quantity",
+            min_value=LOT_SIZE,
+            value=LOT_SIZE,
+            step=LOT_SIZE,
+            key="buy_qty"
+        )
+
+        buy_amount = buy_qty * current_price
+        buy_fee = max(MIN_COMMISSION, buy_amount * COMMISSION_RATE)
+        total_buy_cost = buy_amount + buy_fee
+
+        st.write(f"Stock Amount: ¥{buy_amount:,.2f}")
+        st.write(f"Commission: ¥{buy_fee:,.2f}")
+        st.write(f"Total Cost: ¥{total_buy_cost:,.2f}")
+
         if st.button("Buy Stock", use_container_width=True):
-            cost = buy_qty * current_price
-            if cost <= st.session_state.cash:
-                old = st.session_state.holdings.get(symbol, 0)
-                st.session_state.holdings[symbol] = old + buy_qty
-                st.session_state.cash -= cost
+            if buy_qty < LOT_SIZE or buy_qty % LOT_SIZE != 0:
+                st.error("Buy quantity must be a multiple of 100 shares.")
+            elif total_buy_cost > st.session_state.cash:
+                st.error("Insufficient cash balance.")
+            else:
+                old_qty = st.session_state.holdings.get(symbol, 0)
+                old_avg_cost = st.session_state.avg_costs.get(
+                    symbol, current_price
+                )
+
+                new_qty = old_qty + buy_qty
+                new_avg_cost = (
+                    old_qty * old_avg_cost + total_buy_cost
+                ) / new_qty
+
+                st.session_state.holdings[symbol] = new_qty
+                st.session_state.avg_costs[symbol] = new_avg_cost
+                st.session_state.cash -= total_buy_cost
+                st.session_state.total_fees += buy_fee
+
                 st.session_state.trades.append({
                     "Time": str(pd.Timestamp.now()),
-                    "Symbol": symbol, "Side": "BUY",
-                    "Quantity": buy_qty, "Price": current_price
+                    "Symbol": symbol,
+                    "Side": "BUY",
+                    "Quantity": buy_qty,
+                    "Price": round(current_price, 2),
+                    "Amount": round(buy_amount, 2),
+                    "Commission": round(buy_fee, 2),
+                    "Stamp Duty": 0.0,
+                    "Realized P&L": 0.0
                 })
+
                 st.success("Buy order executed successfully!")
                 st.rerun()
-            else:
-                st.error("Insufficient cash balance.")
 
     with right:
         st.markdown("### Sell")
+
         held = st.session_state.holdings.get(symbol, 0)
         st.write(f"Available Shares: **{held}**")
-        sell_qty = st.number_input("Sell Quantity", min_value=1,
-                                   value=100, step=100, key="sell_qty")
+
+        sell_qty = st.number_input(
+            "Sell Quantity",
+            min_value=1,
+            value=LOT_SIZE,
+            step=LOT_SIZE,
+            key="sell_qty"
+        )
+
+        sell_amount = sell_qty * current_price
+        sell_fee = max(MIN_COMMISSION, sell_amount * COMMISSION_RATE)
+        stamp_duty = sell_amount * STAMP_TAX_RATE
+        net_proceeds = sell_amount - sell_fee - stamp_duty
+
+        st.write(f"Stock Amount: ¥{sell_amount:,.2f}")
+        st.write(f"Commission: ¥{sell_fee:,.2f}")
+        st.write(f"Stamp Duty: ¥{stamp_duty:,.2f}")
+        st.write(f"Net Proceeds: ¥{net_proceeds:,.2f}")
+
         if st.button("Sell Stock", use_container_width=True):
-            if sell_qty <= held:
-                st.session_state.holdings[symbol] -= sell_qty
-                st.session_state.cash += sell_qty * current_price
+            if sell_qty <= 0:
+                st.error("Sell quantity must be positive.")
+            elif sell_qty > held:
+                st.error("Insufficient shares.")
+            elif sell_qty != held and sell_qty % LOT_SIZE != 0:
+                st.error(
+                    "Sell quantity must be a multiple of 100 shares, "
+                    "unless selling all remaining shares."
+                )
+            else:
+                avg_cost = st.session_state.avg_costs.get(
+                    symbol, current_price
+                )
+
+                realized_pnl = net_proceeds - avg_cost * sell_qty
+
+                remaining_qty = held - sell_qty
+                st.session_state.holdings[symbol] = remaining_qty
+
+                if remaining_qty == 0:
+                    st.session_state.holdings.pop(symbol, None)
+                    st.session_state.avg_costs.pop(symbol, None)
+
+                st.session_state.cash += net_proceeds
+                st.session_state.realized_pnl += realized_pnl
+                st.session_state.total_fees += sell_fee + stamp_duty
+
                 st.session_state.trades.append({
                     "Time": str(pd.Timestamp.now()),
-                    "Symbol": symbol, "Side": "SELL",
-                    "Quantity": sell_qty, "Price": current_price
+                    "Symbol": symbol,
+                    "Side": "SELL",
+                    "Quantity": sell_qty,
+                    "Price": round(current_price, 2),
+                    "Amount": round(sell_amount, 2),
+                    "Commission": round(sell_fee, 2),
+                    "Stamp Duty": round(stamp_duty, 2),
+                    "Realized P&L": round(realized_pnl, 2)
                 })
-                st.success("Sell order executed successfully!")
-                st.rerun()
-            else:
-                st.error("Insufficient shares.")
 
-    st.caption("Trading is simulated at the latest available closing price.")
+                st.success(
+                    f"Sell order executed! Realized P&L: "
+                    f"¥{realized_pnl:,.2f}"
+                )
+                st.rerun()
+
+    st.divider()
+
+    col1, col2 = st.columns(2)
+    col1.metric(
+        "Realized P&L",
+        f"¥{st.session_state.realized_pnl:,.2f}"
+    )
+    col2.metric(
+        "Total Trading Fees",
+        f"¥{st.session_state.total_fees:,.2f}"
+    )
+
+    st.caption(
+        "Orders are simulated at the latest available closing price. "
+        "Fees are simplified educational assumptions, not actual "
+        "brokerage quotations."
+    )
 
     if st.session_state.trades:
         st.subheader("Recent Orders")
-        st.dataframe(pd.DataFrame(st.session_state.trades),
-                     use_container_width=True)
+        st.dataframe(
+            pd.DataFrame(st.session_state.trades),
+            use_container_width=True
+        )
+
 
 # ---------- Strategies ----------
 elif page == "Quant Strategies":
